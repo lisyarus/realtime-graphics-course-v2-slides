@@ -1,0 +1,209 @@
+% (c) Nikita Lisitsa, lisyarus@gmail.com, 2026
+
+\documentclass[10pt]{beamer}
+
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+\usepackage{minted}
+
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{minted}
+
+\usepackage{graphicx}
+\graphicspath{ {./images/} }
+
+\usetheme{metropolis}
+
+\usepackage{adjustbox}
+
+\usepackage{color}
+\usepackage{soul}
+
+\usepackage{hyperref}
+
+\definecolor{codebg}{RGB}{29,35,49}
+
+\setminted{fontsize=\footnotesize}
+
+\setlength\partopsep{-\topsep}
+
+\definecolor{blue}{rgb}{0,0,1}
+\definecolor{red}{rgb}{1,0,0}
+
+\usemintedstyle{tango}
+
+\makeatletter
+\newcommand{\slideimage}[1]{
+  \begin{figure}
+    \begin{adjustbox}{width=\textwidth, totalheight=\textheight-2\baselineskip-2\baselineskip,keepaspectratio}
+      \includegraphics{#1}
+    \end{adjustbox}
+  \end{figure}
+}
+\makeatother
+
+\title{Компьютерная графика}
+\subtitle{Практика 11: Compute шейдеры, системы частиц}
+\date{2026}
+
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+
+\frame{\titlepage}
+
+\begin{frame}[fragile]
+\frametitle{Практика 11}
+\slideimage{0.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1}
+Ориентируем частицы
+\begin{itemize}
+\item В вершинном шейдере вычисляем направление на камеру -- это будет локальная ось Z
+\item Выбираем как-нибудь локальная оси X и Y, так, чтобы XYZ образовывали ортогональную систему
+\item Делаем так, чтобы частицы (белые квадратики) были параллельны своим локальным плоскостям XY -- надо на что-то заменить \mintinline{wgsl}|vec3f(vertex * EXTENT, 0.0)|
+\item Покрутите камеру -- частицы должны всегда смотреть на неё
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1}
+\slideimage{1.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+Добавляем размер и вращение
+\begin{itemize}
+\item Добавляем к структуре \mintinline{cpp}|Particle| поля \mintinline{cpp}|size| и \mintinline{cpp}|rotation|
+\item Инициализируем их чем-нибудь случайным для каждой частицы
+\item Добавляем соответствующие аттрибуты вершин
+\item Применяем их к генерируемым вершинам (\textbf{до} прибавления к \mintinline{wgsl}|in.position|)
+\item \textbf{NB}: Вращение должно быть в локальной плоскости XY; можно сначала повернуть вектор \mintinline{cpp}|vertex| (взятый из \mintinline{cpp}|QUAD_VERTICES|), а затем преобразовать его в локальную систему координат вершины, а можно повернуть саму локальную систему координат
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+\slideimage{2.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+Симулируем частицы compute шейдером
+\begin{itemize}
+\item Создаём новый файл шейдера \mintinline{text}|simulate.wgsl|
+\item В нём описываем ту же структуру \mintinline{wgsl}|Particle|, и массив частиц как storage buffer binding:
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=wgsl, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
+@group(0) @binding(1)
+  var<storage, read_write> particles: array<Particle>;
+\end{tcblisting}
+\usemintedstyle{tango}
+\item \textbf{NB:} Для storage buffer'ов есть \href{https://sotrh.github.io/learn-wgpu/showcase/alignment/}{\alert{\underline{правила о выравнивании}}}, возможно где-то придётся добавить padding
+\item Заводим entry point шейдера:
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=wgsl, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
+@compute @workgroup_size(64)
+fn computeMain(@builtin(global_invocation_id) id: vec3u) {
+  if (id >= arrayLength(&particles)) { return; }
+  ...
+}
+\end{tcblisting}
+\usemintedstyle{tango}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+Симулируем частицы compute шейдером
+\begin{itemize}
+\item В коде compute шейдера читаем текущую частицу \mintinline{wgsl}|particles[id.x]|, как-нибудь обновляем её позицию, вращение, и размер, и записываем обратно в буфер
+\item \textbf{NB:} Точные формулы не важны, можно дать волю фантазии :) Можно добавить в каждую частицу её скорость и её тоже как-нибудь симулировать
+\item Для симуляции хорошо бы знать \mintinline{cpp}|dt|, его можно передать как immediate
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+Симулируем частицы compute шейдером
+\begin{itemize}
+\item На стороне CPU создаём bind group layout и bind group для буфера с частицами (\mintinline{cpp}|visibility = COMPUTE|, \mintinline{cpp}|buffer.type = Storage|)
+\item При создании буфера с частицами нужно добавить флаг \mintinline{cpp}|usage = STORAGE|
+\item Создаём compute pipeline использующий новый шейдер, его pipeline layout использует bind group layout буфера с частицами
+\item В основном цикле, до render pass'а, при условии \mintinline{cpp}|!paused| создаём compute pass и запускаем наш compute pipeline: \mintinline{cpp}|compute_pass.dispatch_workgroups(N/64, 1, 1)|, где N -- количество частиц
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+\slideimage{3.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+Динамически создаём частицы
+\begin{itemize}
+\item Заводим счётчик \mintinline{cpp}|N| реального количества частиц:
+\begin{itemize}
+\item На старте \mintinline{cpp}|N = 0|
+\item На каждый кадр делаем \mintinline{cpp}|N++|, пока не дойдёт до максимума (размера массива частиц)
+\item \textbf{NB:} Размеры буфера и массива не меняются, их изначально выделяем максимального размера
+\end{itemize}
+\item При рендеринге рисуем не все частицы, а только первые \mintinline{cpp}|N|
+\item Изначально частицы должны быть как-то помечены как не созданные (придумайте сами, в какой атрибут что записать для этого)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+Динамически создаём частицы
+\begin{itemize}
+\item Compute шейдер симуляции частиц пересоздаёт их случайными, если
+\begin{itemize}
+\item Они только что были созданы, или
+\item Если они достигли какого-то условия (некого значения координаты по Y, некого значения размера, и т.п. -- придумайте сами)
+\end{itemize}
+\item Пригодится генератор псевдослучайных чисел в шейдере -- можно взять, например, \href{https://www.pcg-random.org/download.html}{\alert{\underline{PCG}}} (проинициализировать его можно номером частицы)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+\slideimage{4.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5}
+Используем текстуру и аддитивный блендинг
+\begin{itemize}
+\item Включаем для нашей render pipeline аддитивный блендинг (\mintinline{cpp}|operation = ADD|, \mintinline{cpp}|src_factor = SRC_ALPHA|, \mintinline{cpp}|dst_factor = ONE|) и выключаем тест глубины
+\item В шейдере рисования частиц уже есть текстура частиц, нужно взять значение из неё в качестве значения альфа-канала выходного цвета
+\item Нужно домножить значение из текстуры на что-нибудь, плавно меняющееся от 1 к 0 за время жизни частицы (можно добавить новый атрибут, можно вычислить на основе размера частицы, придумайте сами) -- смысл в том, чтобы частицы плавно исчезали
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5}
+\slideimage{5.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 6*}
+Раскрашиваем частицы текстурой палитры
+\begin{itemize}
+\item Создаём одномерную текстуру-палитру, заполняем её какими-нибудь цветами (например, четыре пикселя: прозрачный, красный, жёлтый, белый)
+\item Добавляем её в bind группу для рендеринга
+\item Используем значения альфа-канала частицы как текстурную координату для текстуры палитры
+\item Возвращаем цвет из палитры вместо старого белого цвета (альфа-канал оставляем как есть с прошлого задания)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 6*}
+\slideimage{6.png}
+\end{frame}
+
+\end{document}
