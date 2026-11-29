@@ -98,7 +98,7 @@
 \item В нём описываем ту же структуру \mintinline{wgsl}|Particle|, и массив частиц как storage buffer binding:
 \usemintedstyle{lightbulb}
 \begin{tcblisting}{listing engine=minted, minted language=wgsl, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
-@group(0) @binding(1)
+@group(0) @binding(0)
   var<storage, read_write> particles: array<Particle>;
 \end{tcblisting}
 \usemintedstyle{tango}
@@ -108,7 +108,7 @@
 \begin{tcblisting}{listing engine=minted, minted language=wgsl, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
 @compute @workgroup_size(64)
 fn computeMain(@builtin(global_invocation_id) id: vec3u) {
-  if (id >= arrayLength(&particles)) { return; }
+  if (id.x >= arrayLength(&particles)) { return; }
   ...
 }
 \end{tcblisting}
@@ -166,8 +166,31 @@ fn computeMain(@builtin(global_invocation_id) id: vec3u) {
 \item Они только что были созданы, или
 \item Если они достигли какого-то условия (некого значения координаты по Y, некого значения размера, и т.п. -- придумайте сами)
 \end{itemize}
-\item Пригодится генератор псевдослучайных чисел в шейдере -- можно взять, например, \href{https://www.pcg-random.org/download.html}{\alert{\underline{PCG}}} (проинициализировать его можно номером частицы)
+\item Пригодится генератор псевдослучайных чисел в шейдере -- можно взять, например, \href{https://en.wikipedia.org/wiki/Xorshift}{\alert{\underline{Xorshift32}}} (проинициализировать его можно номером частицы)
 \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+Динамически создаём частицы
+\begin{itemize}
+\item Состояние генератора случайных чисел удобно спрятать в структуру, и сделать функции, принимающие это состояние по указателю и возвращающие случайные числа
+\end{itemize}
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=wgsl, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
+struct RNG {
+    state: u32
+}
+
+fn xorshift32(value: u32) -> u32 {
+  ...
+}
+
+fn rand(rng: ptr<function, RNG>) -> f32 {
+  (*rng).state = xorshift32((*rng).state);
+  return (*rng).state / 4294967295.0;
+}
+\end{tcblisting}
 \end{frame}
 
 \begin{frame}[fragile]
