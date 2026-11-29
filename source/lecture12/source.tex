@@ -1,0 +1,857 @@
+% (c) Nikita Lisitsa, lisyarus@gmail.com, 2026
+
+\documentclass[10pt]{beamer}
+
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+\usepackage{minted}
+
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{minted}
+
+\usepackage{graphicx}
+\graphicspath{ {./images/} }
+
+\usepackage{adjustbox}
+
+\usepackage{color}
+\usepackage{soul}
+
+\usepackage{hyperref}
+
+\usepackage{amsmath}
+
+\usepackage{tikz}
+\usetikzlibrary{decorations}
+\usetikzlibrary{decorations.pathreplacing}
+\usepackage{xifthen}
+
+\usetheme{metropolis}
+\setminted{fontsize=\footnotesize}
+
+\definecolor{red}{rgb}{1,0,0}
+\definecolor{green}{rgb}{0,0.5,0}
+\definecolor{blue}{rgb}{0,0,1}
+\definecolor{magenta}{rgb}{0.75,0,0.75}
+\definecolor{codebg}{RGB}{29,35,49}
+
+\makeatletter
+\newcommand{\slideimage}[1]{
+  \begin{figure}
+    \begin{adjustbox}{width=\textwidth, totalheight=\textheight-2\baselineskip-2\baselineskip,keepaspectratio}
+      \includegraphics{#1}
+    \end{adjustbox}
+  \end{figure}
+}
+\makeatother
+
+\usemintedstyle{tango}
+
+\title{Компьютерная графика}
+\subtitle{Лекция 12: Anti-aliasing, multisampling, volume rendering equation, scattering, volume slicing, raymarching}
+\date{2026}
+
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+
+\frame{\titlepage}
+\begin{frame}[fragile]
+\frametitle{Aliasing}
+\begin{itemize}
+\item Термин из обработки сигналов: артефакт, возникающий при восстановлении сигнала по недостаточно большому количеству измерений
+\pause
+\item В графике: ``лесенка'' из пикселей на границе объекта
+\end{itemize}
+\slideimage{aliasing.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Anti-aliasing: методы}
+\begin{itemize}
+\item Вручную сглаживать градиентом (2D, карты, UI)
+\pause
+\item Supersampling (SSAA): рисовать увеличенную (x4) картинку в текстуру, затем уменьшать размер до требуемого, усредняя значения пикселей
+\begin{itemize}
+\item Работает приемлемо, но очень дорого
+\end{itemize}
+\pause
+\item Multisampling (MSAA)
+\pause
+\item Пост-обработка: FXAA, SMAA, TAA
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Ручное сглаживание: пример}
+\begin{itemize}
+\item Хотим нарисовать линию как набор треугольников
+\pause
+\item Рисуем саму линию непрозрачной
+\pause
+\item Рисуем по краям дополнительные прямоугольники шириной в 1 пиксель, интерполирующие альфа-канал от 1 до 0 в зависимости от расстояния до линии
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Multisampling}
+\begin{itemize}
+\item Алиасинг обычно возникает на границе треугольников (проблемы внутри решаются mipmap'ами текстур)
+\pause
+\item Выберем набор случайных точек (\textit{samples}) внутри пикселя (обычно от 2 до 16), будем хранить в каждом пикселе цвет каждой из этих точек
+\pause
+\item Запустим фрагментный шейдер \textbf{один раз на пиксель}
+\pause
+\item Запишем результат вызова шейдера только в те точки, которые покрывает треугольник
+\pause
+\item При выводе на экран усредним значения в точках (\textit{resolve})
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Multisampling}
+\slideimage{multisampling.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Multisampling}
+\begin{itemize}
+\item {\color{red}—} Требует много памяти, большая нагрузка на шины данных
+\item {\color{green}+} Фрагментный шейдер вызывается только один раз на пиксель
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Multisampling в WebGPU}
+\begin{itemize}
+\item В большинстве графических API есть аппаратная поддержка мультисемплинга
+\pause
+\item В WebGPU для этого нужно:
+\pause
+\begin{enumerate}
+\item Настроить \mintinline{cpp}|multisample_state| при создании render pipeline
+\pause
+\item Создать multisampled textures в качестве attachments у render pass
+\pause
+\item После рендеринга в multisampled textures, выполнить \textit{multisample resolve} (усреднение значений пикселей)
+\end{enumerate}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Multisampling в WebGPU}
+Параметры \mintinline{cpp}|render_pipeline_descriptor.multisample_state|:
+\pause
+\begin{itemize}
+\item \mintinline{cpp}|count|: количество семплов на пиксель (1, 2, 4, 8, 16)
+\pause
+\item \mintinline{cpp}|mask|: побитовая маска, включающая запись в отдельные семплы (\mintinline{cpp}|~0| для включения всех семплов)
+\pause
+\item \mintinline{cpp}|alpha_to_coverage|: включить режим, при котором значение альфа-канала превращается в побитовую маску (отдельно для каждого пикселя)
+\pause
+\item WebGPU гарантирует поддержку только \mintinline{cpp}|count=1| и \mintinline{cpp}|count=4|
+\pause
+\item Нативный \mintinline{cpp}|wgpu| может поддерживать вплоть до \mintinline{cpp}|count=16| в зависимости от железа и конкретного формата текстуры (см. \mintinline{cpp}|adapter.get_texture_format_features()|)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Multisampling в WebGPU}
+\begin{itemize}
+\item Для создания multisampled texture, выставляем \mintinline{cpp}|texture_descriptor.sample_count| в желаемое количество семплов
+\pause
+\item \textbf{NB:} \mintinline{cpp}|sample_count| должен совпадать у всех attachment'ов одного render pass'а (включая буфер глубины и stencil буфер!)
+\pause
+\item \textbf{NB:} \mintinline{cpp}|sample_count| должен совпадать с соответствующей настройкой у любого render pipeline, использующегося в этом render pass'е
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Multisample resolve}
+\begin{itemize}
+\item Multisample resolve выполняется в конце render pass'а
+\pause
+\item Для этого при создании render pass'а нужно выставить \mintinline{cpp}|color_attachment.resolve_target| в texture view, в который запишется результат усреднения
+\pause
+\item Resolve texture должна иметь \mintinline{cpp}|sample_count = 1|, и тот же формат пикселей, что соответствующая multisampled texture
+\end{itemize}
+\end{frame}
+
+\begin{frame}<1-2>[fragile,label=multisample-interpolation]
+\frametitle{Multisampling: интерполяция атрибутов}
+\begin{itemize}
+\item Фрагментный шейдер вычисляет проинтерполированные атрибуты в центре пикселя
+\pause
+\item При мультисемплинге центр пикселя может не лежать внутри треугольника
+\pause
+\item Для каждого выходного параметра вершинного шейдера можно указать \mintinline{wgsl}|@interpolate(centroid)|, тогда его значение будет вычислено в центре масс пересечения пикселя и треугольника
+\pause
+\item Полезно при интерполяции нормалей и параметров материала (чтобы они не вышли за диапазон 0..1, не вышли за пределы треугольника, и т.п.)
+\end{itemize}
+\end{frame}
+
+\begin{frame}
+\frametitle{Multisampling: интерполяция атрибутов}
+\begin{figure}
+\slideimage{multisample-centroid.png}
+\end{figure}
+\end{frame}
+
+\againframe<2-3>{multisample-interpolation}
+
+\begin{frame}
+\frametitle{Multisampling: интерполяция атрибутов}
+\begin{figure}
+\slideimage{multisample-centroid-fix.png}
+\end{figure}
+\end{frame}
+
+\againframe<3->{multisample-interpolation}
+
+\begin{frame}[fragile]
+\frametitle{FXAA, SMAA, TAA}
+\begin{itemize}
+\item FXAA (Fast approXimate Anti-Aliasing): специальный шейдер пост-обработки, на основе эвристик вычисляющий места, в которых нужно сгладить изображение
+\begin{itemize}
+\item Недорогой алгоритм, приемлемо работает
+\end{itemize}
+\pause
+\item SMAA (Subpixel Morphological Anti-Aliasing): как FXAA, но больше эвристик
+\begin{itemize}
+\item Дороже чем FXAA, результат лучше
+\end{itemize}
+\pause
+\item TAA (Temporal Anti-Aliasing): усредняем значение пикселя со значением этого же пикселя на предыдущем кадре с учётом изменившегося положения камеры (\textit{temporal reprojection})
+\begin{itemize}
+\item Нужны эвристики чтобы отличить тот же пиксель с предыдущего кадра от случайно туда попавшего пикселя
+\item Нужно знать скорость движения пикселей для движущихся объектов, чтобы правильно работал temporal reprojection
+\item Приводит к лёгкому размытию при движении (из-за чего его часто ругают)
+\item Обычно используется в крупных движках
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Anti-aliasing: ссылки}
+\begin{itemize}
+\item \href{https://www.khronos.org/opengl/wiki/Multisampling}{\texttt{khronos.org/opengl/wiki/Multisampling}}
+\item \href{https://learnopengl.com/Advanced-OpenGL/Anti-Aliasing}{\texttt{learnopengl.com/Advanced-OpenGL/Anti-Aliasing}}
+\item \href{https://www.digitaltrends.com/computing/what-is-anti-aliasing}{\texttt{Статья про разные методы антиалиасинга}}
+\item \href{https://webgpufundamentals.org/webgpu/lessons/webgpu-multisampling.html}{\texttt{Multisampling в WebGPU}}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering}
+\begin{itemize}
+\item Рендеринг объектов, заданных распределением свойств в пространстве:
+\pause
+\begin{itemize}
+\item Цвет
+\item Прозрачность
+\item Параметры рассеивания
+\end{itemize}
+\pause
+\item Медицина: КТ-сканы, МРТ-сканы
+\item Физика: атмосфера, космические объекты (туманности), жидкости и газы
+\item Аппроксимации, основанные на теории volume рендеринга: дым, туман, облака, небо, subsurface scattering
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume-rendering черепа}
+\slideimage{volume-skull.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Небо (Nishita model)}
+\slideimage{sky.jpg}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Дым}
+\slideimage{smoke.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Subsurface scattering}
+\slideimage{subsurface.jpeg}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: теория}
+\begin{itemize}
+\item Свет, попавший в некую трёхмерную среду, может:
+\pause
+\begin{itemize}
+\item Поглотиться (\textit{absorption})
+\pause
+\item Рассеяться (\textit{scattering}), т.е. изменить направление
+\pause
+\item Пройти насквозь
+\end{itemize}
+\pause
+\item Кроме того, среда может сама излучать свет (\textit{emission})
+\pause
+\item \textit{absorption} + \textit{scattering} = \textit{extinction}
+\pause
+\item Распространение света в такой среде описывается интегро-дифференциальным уравнением для точки (как меняется свет, идущий через точку в таком-то направлении) либо интегральным уравнением для отрезка (как меняется свет, идущий из одной точки в другую точку)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: теория}
+\begin{itemize}
+\item Коэффициенты поглощения \begin{math}\sigma_a\end{math}, рассеяния \begin{math}\sigma_s\end{math} и излучения \begin{math}\sigma_e\end{math} могут зависеть от
+\pause
+\begin{itemize}
+\item Точки пространства
+\pause
+\item Направления движения света
+\pause
+\item Длины волны
+\pause
+\item Угла (в случае рассеяния)
+\end{itemize}
+\pause
+\item \begin{math}\sigma_a\end{math} и \begin{math}\sigma_s\end{math} обычно задаются в единицах м\textsuperscript{-1}: отношение процента поглощённого/рассеянного света к длине пройденного пути (для бесконечно малых отрезков)
+\pause
+\item Аналогично, \begin{math}\sigma_e\end{math} задаётся в единицах люкс\begin{math}\cdot\end{math}м\textsuperscript{-1}
+\pause
+\begin{itemize}
+\item N.B.: иногда как \begin{math}\sigma_e = \sigma_a + \sigma_s\end{math} обозначают коэффициент исчезновения (extinction), но чаще как \(\sigma_t\)
+\end{itemize}
+\pause
+\item Эти параметры могут также задаваться на единицу плотности вещества (тогда при использовании их надо домножить на плотность)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: теория}
+\begin{itemize}
+\item При выводе уравнений volume rendering'а мы будем предполагать, что мы работаем с одним конкретным лучом, пересекающим нашу среду
+\pause
+\item Луч начинается в точке \(o\) и движется в направлении \(\omega\)
+\pause
+\item Точка луча параметризуется числом \(t\): \(p = o + t\omega\)
+\pause
+\item Количество света и параметры среды зависят от точки и направления, но для упрощения формул мы будем считать, что они зависят от \(t\)
+\pause
+\item Например, под \(\sigma_a(t)\) будем понимать \(\sigma_a(o+t\omega)\)
+\pause
+\item В начале луча количества света \(I(0)\) уже может быть ненулевым -- это свет ``снаружи'' нашей среды (солнце, источники света, небо)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: emission}
+\begin{itemize}
+\item Пусть есть среда с постоянным коэффициентом излучения \begin{math}\sigma_e\end{math}, т.е. для бесконечно малого расстояния \begin{math}\Delta x\end{math} излучится \begin{math}\sigma_e \Delta x\end{math} света
+\pause
+\item Как много света излучится на отрезке \begin{math}[0\dots L]\end{math}?
+\pause
+\[ I'(t) = \sigma_e \]
+\pause
+\[ I(L) = I(0) + \sigma_e L \]
+\pause
+\item Если \begin{math}\sigma_e\end{math} не постоянна:
+\[ I(L) = I(0) + \int\limits_0^L \sigma_e(t)dt \]
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: absorption (Beer–Lambert law)}
+\begin{itemize}
+\item Пусть есть среда с постоянным коэффициентом поглощения \begin{math}\sigma_a\end{math}
+\pause
+\item Вдоль бесконечно малого расстояния \begin{math}\Delta x\end{math} поглотится \begin{math}\sigma_a \Delta x\end{math} от всего света, пришедшего в эту точку
+\pause
+\item Как много света \(I(L)\) останется от изначального света \(I(0)\) после прохождения отрезка \([0\dots L]\) ?
+\pause
+\[ I'(t) = - \sigma_a I(t) \]
+\pause
+\[ I(t) = I(0)\cdot \exp(- \sigma_a t) \]
+\pause
+\item Если \(\sigma_a\) не постоянна:
+\[ I(t) = I(0)\cdot \exp\left(- \int\limits_0^L \sigma_a(t)dt\right) \]
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: absorption}
+\begin{itemize}
+\item \( I(t) = I(0)\cdot \exp(- \sigma_a t) \)
+\pause
+\begin{itemize}
+\item При \begin{math}L, \sigma_a \in [0, \infty)\end{math} имеем \begin{math}\exp(-\sigma_a L) \in (0, 1]\end{math}
+\item Если \begin{math}L = 0\end{math}, то весь свет останется (ничего не поглотится)
+\item Если \begin{math}L \rightarrow \infty\end{math} и \begin{math}\sigma_a > 0\end{math}, то весь свет поглотится
+\end{itemize}
+\pause
+\item Величина \begin{math}\int\limits_0^L \sigma_a(t)dt\end{math} называется \textit{оптической глубиной (optical depth)}
+\pause
+\item \textbf{NB:} При наличии рассеивания, \(\sigma_a\) в этих формулах нужно заменить на \(\sigma_t = \sigma_a + \sigma_s\)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: absorption + emission}
+\begin{itemize}
+\item Пусть есть среда с постоянными коэффициентами поглощения \begin{math}\sigma_a\end{math} и излучения \begin{math}\sigma_e\end{math}
+\pause
+\item Как много света излучится на отрезке длины \begin{math}L\end{math}?
+\pause
+\[ I'(t) = \sigma_e(t) - \sigma_a(t)I(t)  \]
+\pause
+\[ I(t) = (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a} \]
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: absorption + emission}
+\[ I(t) = (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a} \]
+\begin{itemize}
+\item Сингулярность при \begin{math}\sigma_a = 0\end{math}, в пределе \begin{math}\sigma_a \rightarrow 0\end{math} получим \begin{math}L \sigma_e\end{math}
+\pause
+\item В пределе при \begin{math}L \rightarrow \infty\end{math} получим \begin{math}\frac{\sigma_e}{\sigma_a}\end{math}
+\pause
+\item Если \begin{math}\sigma_a\end{math} и \begin{math}\sigma_e\end{math} не постоянны, получим
+\[ I(L) = \int\limits_0^L \sigma_e(t) \exp\left( -\int\limits_t^L \sigma_a(t)ds \right)dt \]
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: absorption + emission}
+\begin{itemize}
+\item Если \begin{math}I(0) \neq 0\end{math}, то \begin{math}I(L) = \exp(-\sigma_a L)I(0) + (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a}\end{math}
+\pause
+\item Если коэффициенты не постоянны:
+
+\[ I(L) = I(0)\exp\left(-\int\limits_0^L \sigma_a(t)dt\right) + \]
+\[ + \int\limits_0^L \sigma_e(t) \exp\left( -\int\limits_t^L \sigma_a(t)ds \right)dt \]
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: absorption + emission}
+\begin{itemize}
+\item \begin{math}\exp(-\sigma_a L)I(0) + (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a}\end{math} можно интерпретировать как линейную интерполяцию между \begin{math}I(0)\end{math} и \begin{math}\frac{\sigma_e}{\sigma_a}\end{math} с коэффициентом \begin{math}1 - \exp(-\sigma_a L)\end{math}
+\pause
+\item Формализует полупрозрачность:
+\begin{itemize}
+\item \begin{math}I(0)\end{math} -- свет, приходящий сзади объекта в сторону камеры
+\item \begin{math}\sigma_e / \sigma_a\end{math} -- цвет (излучение) самого объекта
+\item \begin{math}\exp(-\sigma_a L)\end{math} -- непрозрачность (opacity)
+\item \begin{math}1 - \exp(-\sigma_a L)\end{math} -- прозрачность (transparency)
+\end{itemize}
+\pause
+\item Формализует туман:
+\begin{itemize}
+\item \begin{math}\sigma_e / \sigma_a\end{math} -- цвет тумана
+\item \begin{math}\sigma_a\end{math} -- коэффициент ``густоты'' тумана (чем больше, тем сильнее туман)
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Туман: код шейдера}
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=wgsl, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
+var color = ...;
+let fog_color = ...;
+
+let fog_strength = ...;
+let camera_distance = length(camera_position - position);
+let optical_depth = camera_distance * fog_strength;
+
+let fog_opacity = 1.0 - exp(- optical_depth);
+color = mix(color, fog_color, fog_opacity);
+\end{tcblisting}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: рассеяние (scattering)}
+\begin{itemize}
+\item Любая среда не только поглощает и излучает свет, но и \textit{рассеивает} его, т.е. меняет направление его движения
+\pause
+\item Рассеяние описывается фазовой функцией (phase function): \begin{math}f(p, \theta)\end{math} -- количество света, рассеянное на угол \begin{math}\theta\end{math} в точке \begin{math}p\end{math}
+\pause
+\item Обычно предполагается нормированной \( \int_{\mathbb S^2} f(\omega)d\omega = 1 \), и учитывает только распределение по направлениям (зависимость от точки пространства учтена в \(\sigma_s\))
+\pause
+\item Аналог BRDF для volume rendering'а
+\pause
+\item Вид функции зависит от конкретных составляющих среды, часто выводится из решения уравнений Максвелла
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Рассеяние Релея (Rayleigh)}
+\begin{itemize}
+\item Рассеяние света частицами намного меньшими длины волны (например, молекулами газов N\textsubscript{2} и O\textsubscript{2})
+\pause
+\item \( f(\theta) = \frac{3}{16\pi}(1+\cos(\theta)^2) \)
+\pause
+\item \( \sigma_s \cong \frac{1}{\lambda^4} \)
+\pause
+\item Больше рассеяния вперёд и назад, чем в стороны
+\pause
+\item Короткие волны (синие) рассеиваются намного сильнее длинных (красных)
+\pause
+\item Главный эффект, ответственный за цвет неба:
+\pause
+\begin{itemize}
+\item Свет, проходящий сквозь атмосферу, рассеивается в основном в синем диапазоне, поэтому небо синее
+\pause
+\item Свет, идущий от солнца на закате/восходе, дольше идёт через атмосферу и теряет весь синий свет и часть зелёного, поэтому выглядит оранжевым или красным
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Рассеяние Релея: phase function}
+\slideimage{rayleigh-phase.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Рассеяние Релея: цвет неба}
+\slideimage{sky.jpg}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Рассеяние Ми (Mie)}
+\begin{itemize}
+\item Рассеяние света частицами сравнимыми по размеру с длиной волны (например, каплями воды)
+\pause
+\item Точная формула -- разложение в ряд по сферическим гармоникам
+\pause
+\item Обычно для рендеринга используются аппроксимации
+\pause
+\item Влияет на цвет неба (частицы воды, аэрозоли) и облаков
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Рассеяние Ми (Mie)}
+\slideimage{mie-phase-function.jpg}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Henyey-Greenstein phase function (1941)}
+\begin{equation}f(\theta) = \frac{1}{4\pi}\frac{1-g^2}{\left(1+g^2 - 2g\cos\theta\right)^{3/2}}\end{equation}
+\begin{itemize}
+\item g -- настраиваемый параметр (средний косинус угла рассеяния)
+\pause
+\item Часто используется как аппроксимация вместо более сложных функций
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Cornette-Shanks phase function (1992)}
+\[ f(\theta) = \frac{3}{8\pi}\frac{(1-g^2)(1 + \cos(\theta)^2)}{(2+g^2)\left(1+g^2 - 2g\cos\theta\right)^{3/2}} \]
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: рассеяние}
+\begin{itemize}
+\item Рассеяние значительно усложняет уравнения: свет, пришедший из любого направления, может рассеяться в сторону камеры в любой точке
+\pause
+\item При рассчёте рассеяния различают
+\begin{itemize}
+\item Zero scattering: рассеяние не учитывается
+\pause
+\item Single scattering: учитывается свет, пришедший из источника света и рассеявшийся сразу в направлении камеры (самое часто используемое приближение)
+\pause
+\item Multiple scattering: свет, пришедший из источника света, может рассеяться много раз и в итоге прийти в камеру
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: применения}
+\begin{itemize}
+\item Для визуализации трёхмерных данных (МРТ-сканы и т.п.) обычно игнорируют рассеяние, и считают среду полупрозрачной и излучающей свет
+\pause
+\begin{itemize}
+\item Вместо \begin{math}\sigma_a\end{math} часто хранят некую ``непрозрачность'' (как значение альфа-канала), не имеющую физического смысла
+\pause
+\item Цвет излучаемого света может храниться в текстуре, а может зависеть от значения альфа-канала (\textit{transfer function})
+\end{itemize}
+\pause
+\item Для визуализации неба, облаков и т.д. рассеяние -- обязательная составляющая, коэффициенты часто берут из реальных данных
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: представление данных}
+\begin{itemize}
+\item 3D текстура
+\pause
+\item Явная функция
+\pause
+\item Интерполяция по сетке из кубов/тетраэдров/etc
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: методы}
+\begin{itemize}
+\item Slicing
+\item Splatting
+\item Raymarching
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: slicing}
+\begin{itemize}
+\item Объект ``разрезается'' набором равноудалённых плоскостей, перпендикулярных направлению на камеру (чем больше, тем дороже и точнее)
+\pause
+\item Каждый слой (slice) рисуется как текстурированный многоугольник, читая данные из 3D текстуры или из явной фукнции, задающей объект
+\pause
+\item Слои накладываются друг на друга с blending'ом
+\pause
+\item Нужно отсортировать слои от дальнего к ближнему (back-to-front) или наоборот (front-to-back), об этого будет зависеть режим blending'а
+\pause
+\item В значении альфа-канала нужно учесть расстояние между слоями
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: slicing}
+\slideimage{slicing.jpg}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: slicing}
+\begin{itemize}
+\item Нужно обновлять геометрию slice'ов при каждом изменении камеры \pause (это проще, чем звучит)
+\pause
+\item Использует встроенный механизм (blending) \begin{math}\Longrightarrow\end{math} работает достаточно быстро
+\pause
+\item Тяжело учесть освещение/рассеяние
+\pause
+\item Часто применяется в медицине
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: splatting}
+\begin{itemize}
+\item Объект рисуется как набор частиц (splats) внутри объёма объекта
+\pause
+\item Частицы рисуются как прямоугольники, перпендикулярные направлению на камеру (billboards), с gaussian-текстурой и значениями цвета/прозрачности, взятыми из центра частицы
+\pause
+\item Так же, как в slicing'е, нужно отсортировать частицы, правильно настроить blending и значение альфа-канала
+\pause
+\item Не нужно менять геометрию каждый кадр, но нужно сортировать частицы
+\pause
+\item Сложнее добиться красивой картинки при малом числе частиц
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: splatting}
+\slideimage{splatting-scheme.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Gaussian splatting}
+\begin{itemize}
+\item Gaussian splatting -- популярный в последнее время метод рендеринга 3D сцен, полученных по набору изображений с разных ракурсов (напр. фотографий)
+\pause
+\item Сцена представляется набором частиц-гауссиан (\textit{gaussian splats})
+\pause
+\item В этом методе цвет точки на экране -- явная (хоть и довольно сложная) функция от параметров всех частиц
+\pause
+\item \begin{math}\Longrightarrow\end{math} можно оптимизировать параметры частиц, чтобы при рендеринге они давали исходные фотографии
+\pause
+\item Результат оптимизации -- вычисленный набор параметров частиц, описывающий нашу сцену
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Gaussian splatting}
+\slideimage{gaussian_splatting.png}
+\end{frame}
+
+\begin{frame}<1-2>[fragile,label=raysmth]
+\fontsize{10pt}{10pt}
+\frametitle{Ray*}
+Есть несколько алгоритмов, название которых звучит как ray-<глагол>:
+\pause
+\begin{itemize}
+\item \textbf{Raycasting} -- алгоритм, использовавшийся в старых 3D играх: находится пересечение луча из камеры в конкретном направлении в плоскости XZ со стенами сцены; по расстоянию до пересечения можно вычислить, как рисовать целый столбец пикселей с одинаковой экранной X-координатой
+\pause
+\item \textbf{Raytracing} -- алгоритм, использующийся для фотореалистичного рендеринга: находится пересечение луча из камеры с ближайшим объектом сцены (обычно используюя вспомогательные структуры данных для ускорения), после чего из точки пересечения рекурсивно бросаются новые лучи
+\pause
+\item \textbf{Raymarching} -- алгоритм, использующийся для volume рендеринга, screen-space отражений, SDF, и подобного: вдоль луча из камеры выбирается дискретный набор точек (часто - с фиксированным шагом), в этих точках вычисляются значения некоторой функции и (в случае volume рендеринга) по этим точкам вычисляется искомый интеграл
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Raycasting}
+\slideimage{raycasting.png}
+\end{frame}
+
+\againframe<2->{raysmth}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: raymarching}
+\begin{itemize}
+\item Рисуется некая грубая оболочка объекта, часто -- AABB (axis-aligned bounding box), на неё удобно накладывать 3D-текстуру
+\begin{itemize}
+\item Можно с \textbf{front-face culling}, чтобы алгоритм работал даже в случае, если камера находится внутри объекта
+\end{itemize}
+\pause
+\item Во фрагментный шейдер передаются координаты точки объекта; по ней вычисляется луч из камеры в точку объекта: \begin{math}c + d\cdot t\end{math}, где \verb|c| -- позиция камеры, \verb|d| -- единичный вектор направления
+\pause
+\item Вычисляется пересечение луча с AABB -- отрезок значений \begin{math}[t_{min}, t_{max}]\end{math}, для которых соответствующие точки луча лежат внутри AABB
+\begin{itemize}
+\item Если \begin{math}t_{min} < 0\end{math}, нужно сделать его равным 0, иначе в рендеринг попадут точки, находящиеся сзади камеры
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: raymarching}
+\begin{itemize}
+\item Выбирается количество частей N разбиения отрезка \begin{math}[t_{min}, t_{max}]\end{math} (фиксированное, или в зависимости от длины отрезка)
+\pause
+\item Вдоль отрезка вычисляется аппроксимация интеграла \begin{math}\int\limits_0^L \exp\left(-\int\limits_x^L \sigma_a(s) ds\right) \sigma_e(t) dt\end{math} в виде \begin{math}\sum\limits_{i=0}^{N-1} \exp\left(-\sum\limits_{j=i}^{N-1} \sigma_a(t_j) \Delta t\right) \sigma_e(t_i) \Delta t\end{math}
+\pause
+\item В качестве \begin{math}t_i\end{math} лучше брать или центр i-ого отрезка, или псевдослучайную точку в нём
+\pause
+\item Важно следить за направлением: интеграл выводился для луча идущего \textbf{в направлении камеры}, а интегрирование мы можем делать как \textbf{в направлении камеры} (back-to-front, от \begin{math}t_{max}\end{math} к \begin{math}t_{min}\end{math}), так и \textbf{в направлении от камеры} (front-to-back, от \begin{math}t_{min}\end{math} к \begin{math}t_{max}\end{math})
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: raymarching}
+\slideimage{raymarching-1.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: raymarching}
+\begin{itemize}
+\item Для учёта рассеяния/освещения можно посылать дополнительные лучи, обрабатываемые тем же алгоритмом
+\pause
+\item Например, послать луч в сторону источника света, вычислить вдоль него optical depth, и по ней получить значение освещённости в точке как количество света, которое не поглотилось и не рассеялось (в шейдере это будет цикл внутри внешнего цикла)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: raymarching}
+\slideimage{raymarching-2.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Raymarching (только absorption): алгоритм}
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=python, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
+dt = (t_max - t_min) / N
+opt_depth = 0
+
+for i in 0..N-1:
+    t = t_min + (i + 0.5) * dt
+    p = start + t * direction
+    opt_depth += absorption(p) * dt
+
+color = back_color * exp(- opt_depth)
+\end{tcblisting}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Raymarching (absorption+emission): front-to-back алгоритм}
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=python, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
+dt = (t_max - t_min) / N
+opt_depth = 0
+color = 0
+
+for i in 0..N-1:
+    t = t_min + (i + 0.5) * dt
+    p = start + t * direction
+    opt_depth += absorption(p) * dt
+    color += exp(- opt_depth) * emission(p) * dt
+
+color += back_color * exp(- opt_depth)
+\end{tcblisting}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Raymarching (+single scattering в направлении света): front-to-back алгоритм}
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=python, minted options={fontsize=\tiny}, listing only, colback=codebg, colframe=codebg, rounded corners}
+dt = (t_max - t_min) / N
+color = 0
+opt_depth = 0
+
+for i in 0..N-1:
+    t = t_min + (i + 0.5) * dt
+    p = start + t * direction
+
+    light_opt_depth = 0
+    // [s_min .. s_max] - пересечение луча
+    // в направлении света с AABB объекта
+    ds = (s_max - s_min) / M
+    for j in 0..M-1:
+         s = s_min + (j + 0.5) * ds
+         q = p + s * light_direction
+         light_opt_depth += extinction(q) * ds
+         
+    opt_depth += extinction(p) * dt
+
+    color += light_color * exp(- light_opt_depth)
+        * phase_func(p, light_direction, direction)
+        * scattering(p) * exp(- opt_depth) * dt
+        
+    color += emission(p) * exp(- opt_depth) * dt
+
+color += back_color * exp(- opt_depth)
+\end{tcblisting}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: оптимизации}
+\begin{itemize}
+\item Для хорошего качества нужно довольно много шагов вдоль луча (десятки, сотни)
+\pause
+\item С учётом внутреннего цикла для рассеяния/освещённости получается ещё на порядок больше
+\pause
+\item Работает очень медленно
+\pause
+\item Типичные оптимизации:
+\begin{itemize}
+\item Использовать mipmap'ы 3D текстуры для хранения максимальной (вместо усреднённой) полупрозрачности; модифицировать алгоритм, чтобы он пропускал большие полностью прозрачные куски
+\pause
+\item Заканчивать алгоритм при front-to-back проходе, когда текущий вычисленный цвет уже имеет непрозрачность выше некого порогового значения (напр. 0.99)
+\pause
+\item Рисовать объект в меньшем разрешении
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: multiple scattering}
+\begin{itemize}
+\item Multiple scattering в real-time вычислить крайне трудно
+\pause
+\item Обычно используются аппроксимации: предпосчёт, эвристики, neural methods
+\pause
+\item В Монте-Карло path tracing'е есть специальные методы для volume rendering'а: ratio tracking, delta tracking
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Volume rendering: ссылки}
+\begin{itemize}
+\item \href{https://developer.nvidia.com/gpugems/gpugems/part-vi-beyond-triangles/chapter-39-volume-rendering-techniques}{\texttt{GPU Gems, Chapter 39. Volume Rendering Techniques}}
+\item \href{https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-16-accurate-atmospheric-scattering}{\texttt{GPU Gems 2, Chapter 16. Accurate Atmospheric Scattering}}
+\item \href{https://www.codeproject.com/Articles/352270/Getting-Started-with-Volume-Rendering-using-OpenGL}{\texttt{Туториал по slicing (старый OpenGL!)}}
+\item \href{https://www.scratchapixel.com/lessons/procedural-generation-virtual-worlds/simulating-sky/simulating-colors-of-the-sky}{\texttt{Подробнее про цвет неба}}
+\item \href{https://sebh.github.io/publications/egsr2020.pdf}{\texttt{A Scalable and Production Ready Sky and Atmosphere Rendering Technique (статья 2020 года)}}
+\item \href{https://www.youtube.com/watch?v=DxfEbulyFcY}{\texttt{Видео-туториал про рендеринг атмосферы}}
+\end{itemize}
+\end{frame}
+
+\end{document}
