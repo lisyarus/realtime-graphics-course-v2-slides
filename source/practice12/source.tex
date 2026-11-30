@@ -1,0 +1,218 @@
+% (c) Nikita Lisitsa, lisyarus@gmail.com, 2026
+
+\documentclass[10pt]{beamer}
+
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+\usepackage{minted}
+
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{minted}
+
+\usepackage{graphicx}
+\graphicspath{ {./images/} }
+
+\usetheme{metropolis}
+
+\usepackage{adjustbox}
+
+\usepackage{color}
+\usepackage{soul}
+
+\usepackage{hyperref}
+
+\definecolor{codebg}{RGB}{29,35,49}
+
+\setminted{fontsize=\footnotesize}
+
+\setlength\partopsep{-\topsep}
+
+\definecolor{blue}{rgb}{0,0,1}
+\definecolor{red}{rgb}{1,0,0}
+
+\usemintedstyle{tango}
+
+\makeatletter
+\newcommand{\slideimage}[1]{
+  \begin{figure}
+    \begin{adjustbox}{width=\textwidth, totalheight=\textheight-2\baselineskip-2\baselineskip,keepaspectratio}
+      \includegraphics{#1}
+    \end{adjustbox}
+  \end{figure}
+}
+\makeatother
+
+\title{Компьютерная графика}
+\subtitle{Практика 12: Volume rendering}
+\date{2026}
+
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+
+\frame{\titlepage}
+
+\begin{frame}[fragile]
+\frametitle{Практика 12}
+\slideimage{0.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1}
+Находим пересечение с объёмной средой
+\begin{itemize}
+\item Вл фрагментном шейдере вычисляем нормированный вектор направления из камеры в текущую точку поверхности -- это вектор направления луча
+\item Вычисляем пересечение этого луча с bounding box'ом: интервал \([t_{min},t_{max}]\) для которых \(p + t \cdot d\) содержится в bounding box'е (в коде уже есть функция \mintinline{cpp}|intersect_bbox|, возвращает \mintinline{wgsl}|vec2f(tmin, tmax)|
+\item Делаем \mintinline{wgsl}|tmin = max(tmin, 0.0)|, чтобы не включать часть пересечения сзади камеры
+\item В качестве цвета пикселя выводим что-нибудь в духе \mintinline{wgsl}|vec3f(tmax - tmin) / 4.0|
+\item Значение альфа-канала оставляем единицей
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1}
+\slideimage{1.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+Вычисляем absorption для bounding box'а
+\begin{itemize}
+\item Заводим константу для коэффициента поглощения, например \mintinline{wgsl}|absorption = 1.0|
+\item Вычисляем оптическую глубину как \mintinline{wgsl}|optical_depth = (tmax - tmin) * absorption|
+\item Вычисляем значение непрозрачности пикселя как \mintinline{wgsl}|opacity = 1.0 - exp(- optical_depth)|
+\item Записываем значение opacity в альфа-канал результирующего цвета (RGB-каналы заполните вашим любимым цветом)
+\item Можно поиграться со значением absorption чтобы понять, как оно влияет на результат
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+\slideimage{2.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+\footnotesize
+Загружаем 3D текстуру
+\begin{itemize}
+\item Загружаем данные из файла \mintinline{text}|disney_cloud.data| (путь уже есть в переменной \mintinline{rust}|cloud_data_path|, в C++ есть вспомогательная функция \mintinline{cpp}|loadFile|)
+\item Создаём 3D текстуру размера \mintinline{rust}|CLOUD_TEXTURE_SIZE|, \mintinline{rust}$usage = CopyDst | TextureBinding$, \mintinline{rust}|format = R8Unorm|, и загружаем в неё писели из файла
+\item Создаём sampler с настройками \mintinline{rust}|address_mode = ClampToEdge|, \mintinline{rust}|min/mag_filter = Linear|
+\item Добавляем и текстуру, и sampler в volume bind group layout и в volume bind group, а также в шейдер
+\item В шейдере заводим функцию \mintinline{wgsl}|density(p)|, которая получает значение текстуры (только красный канал) по точке пространства, используя текстурные координаты \mintinline{wgsl}|(p - bbox_min) / (bbox_max - bbox_min)|
+\item В качестве цвета выводим значение текстуры в центре отрезка пересечения: \mintinline{wgsl}|p = camera.position + (tmax + tmin) / 2.0 * camera_direction|
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+\slideimage{3.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+\footnotesize
+Вычисляем настоящую optical depth с помощью front-to-back алгоритма
+\begin{itemize}
+\item Инициализируем \mintinline{wgsl}|var optical_depth = 0.0|
+\item Делаем цикл, например, в 64 шага; один шаг цикла соответствует 1/64 части отрезка \mintinline{wgsl}|dt = (tmax - tmin) / 64.0|
+\item Вместо 64 можно взять любое другое число; чем больше, тем красивее и медленнее :)
+\item Итерации \mintinline{wgsl}|i| цикла соответвует значение \mintinline{wgsl}|t = tmin + (i + 0.5) * dt|
+\item Значению \mintinline{wgsl}|t| соответствует точка луча \mintinline{wgsl}|p = camera_position + t * direction|
+\item Берём плотность из текстуры в текущей точке \mintinline{wgsl}|p|
+\item Обновляем optical depth: \mintinline{wgsl}|optical_depth += absorption * density * dt|
+\item Вычисляем цвет и opacity как в задании 2
+\item N.B. если будет плохо видно, можно поиграться со значением absorption
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+\slideimage{4.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5}
+\footnotesize
+Вычисляем рассеяние
+\begin{itemize}
+\item Считаем, что фазовая функция изотропна: \(f(\theta) = \frac{1}{4\pi}\)
+\item Заводим коэффициенты рассеяния \mintinline{wgsl}|scattering = 10.0| и вымирания \mintinline{wgsl}|extinction = absorption + scattering| (absorption можно сделать поменьше, или вообще нулём)
+\item Optical depth теперь вычисляем через коэффициент \mintinline{wgsl}|extinction|, а не \mintinline{wgsl}|absorption|
+\item Заводим \mintinline{wgsl}|var scattered_light = vec3f(0.0)|
+\item На каждой итерации цикла
+\begin{itemize}
+\item Пускаем луч из текущей точки \mintinline{wgsl}|p| в направлении источника света
+\item Вычисляем пересечение этого луча с bounding box'ом
+\item Делаем \mintinline{wgsl}|tmin = max(tmin, 0.0)|
+\item Вдоль полученного пересечения таким же алгоритмом вычисляем \mintinline{wgsl}|light_optical_depth| (можно использовать меньше шагов, например, 16)
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5}
+\footnotesize
+Вычисляем рассеяние
+\begin{itemize}
+\item На каждой итерации цикла суммируем свет, рассеянный в сторону камеры, как
+\usemintedstyle{lightbulb}
+\begin{tcblisting}{listing engine=minted, minted language=wgsl, minted options={fontsize=\scriptsize}, listing only, colback=codebg, colframe=codebg, rounded corners}
+scattered_light += lightIntensity * exp(- optical_depth)
+  * exp(- light_optical_depth) * density(p)
+  * scattering * dt / (4.0 * PI);
+\end{tcblisting}
+\usemintedstyle{tango}
+\item Выводим рассеянный свет как цвет пикселя (альфа-канал всё ещё как в задании 2, на основе оптической глубины)
+\item Посчитанный рассеянный свет уже учитывает extinction вдоль луча из камеры \(\Longrightarrow\) blending будет работать неправильно
+\item Починим blending, установив \mintinline{rust}|blend.color.src_factor = One|
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5}
+\slideimage{5.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 6}
+Разные коэффициенты рассеяния для разных каналов
+\begin{itemize}
+\item Обычный блендинг не умеет делать альфа-канал для каждого цвета по отдельности, так что в качестве opacity будем выводить 1, и сделаем blending с фоном руками в конце фрагментного шейдера: \mintinline{wgsl}|color = mix(vec3(0.6, 0.8, 1.0), color, opacity)|
+\begin{itemize}
+\item \textbf{NB:} Это можно было бы сделать с помощью \textit{dual-source blending}, он доступен в WebGPU как расширение
+\end{itemize}
+\item Коэффициенты \mintinline{wgsl}|absorption|, \mintinline{wgsl}|scattering|, \mintinline{wgsl}|extinction|, а также величины \mintinline{wgsl}|optical_depth| и \mintinline{wgsl}|light_optical_depth| должны стать \mintinline{wgsl}|vec3f|
+\item В \mintinline{wgsl}|scattering| нужно записать три разных числа (подберите что-нибудь сами в районе 1..20)
+\item Поиграйтесь со значением scattering, чтобы посмотреть, как оно влияет на результат
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 6}
+\slideimage{6.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 7*}
+Чиним артефакты дискретизации с помощью дизеринга
+\begin{itemize}
+\item Загружаем 2D текстуру \mintinline{text}|blue_noise.png|, 256x256, формат \mintinline{rust}|Rgba8Unorm|
+\item Добавляем её в bind group layout, bind group, в шейдер
+\item Читаем из неё пиксель, соответствующий пикселю на экране, -- тут два варианта:
+\begin{itemize}
+\item Добавляем sampler с \mintinline{rust}|address_mode = Repeat|, используем \mintinline{wgsl}|pixel_coord / texture_size| как текстурные координаты для \mintinline{wgsl}|textureSample|
+\item Читаем без sampler'а, руками вычисляя нужный пиксель \mintinline{wgsl}|pixel_coord % texture_size| для \mintinline{wgsl}|textureLoad|
+\end{itemize}
+\item Из текстуры нам нужен только красный канал, используем это значение вместо \mintinline{wgsl}|0.5| в формуле \mintinline{wgsl}|f32(i) + 0.5| \textbf{внешнего цикла} (во внутреннем не надо -- появятся другие артефакты)
+\item Картинка станет шумной, но артефакты дискретизации пропадут \textit{в среднем}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 7*}
+\slideimage{7.png}
+\end{frame}
+
+\end{document}
