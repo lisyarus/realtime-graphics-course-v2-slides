@@ -370,17 +370,17 @@
 \pause
 \[ I'(t) = - \sigma_a I(t) \]
 \pause
-\[ I(t) = I(0)\cdot \exp(- \sigma_a t) \]
+\[ I(L) = I(0)\cdot \exp(- \sigma_a L) \]
 \pause
 \item Если \(\sigma_a\) не постоянна:
-\[ I(t) = I(0)\cdot \exp\left(- \int\limits_0^L \sigma_a(t)dt\right) \]
+\[ I(L) = I(0)\cdot \exp\left(- \int\limits_0^L \sigma_a(t)dt\right) \]
 \end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]
 \frametitle{Volume rendering: absorption}
 \begin{itemize}
-\item \( I(t) = I(0)\cdot \exp(- \sigma_a t) \)
+\item \( I(L) = I(0)\cdot \exp(- \sigma_a L) \)
 \pause
 \begin{itemize}
 \item При \begin{math}L, \sigma_a \in [0, \infty)\end{math} имеем \begin{math}\exp(-\sigma_a L) \in (0, 1]\end{math}
@@ -403,20 +403,20 @@
 \pause
 \[ I'(t) = \sigma_e(t) - \sigma_a(t)I(t)  \]
 \pause
-\[ I(t) = (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a} \]
+\[ I(L) = (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a} \]
 \end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]
 \frametitle{Volume rendering: absorption + emission}
-\[ I(t) = (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a} \]
+\[ I(L) = (1 - \exp(-\sigma_a L))\frac{\sigma_e}{\sigma_a} \]
 \begin{itemize}
 \item Сингулярность при \begin{math}\sigma_a = 0\end{math}, в пределе \begin{math}\sigma_a \rightarrow 0\end{math} получим \begin{math}L \sigma_e\end{math}
 \pause
 \item В пределе при \begin{math}L \rightarrow \infty\end{math} получим \begin{math}\frac{\sigma_e}{\sigma_a}\end{math}
 \pause
 \item Если \begin{math}\sigma_a\end{math} и \begin{math}\sigma_e\end{math} не постоянны, получим
-\[ I(L) = \int\limits_0^L \sigma_e(t) \exp\left( -\int\limits_t^L \sigma_a(t)ds \right)dt \]
+\[ I(L) = \int\limits_0^L \sigma_e(t) \exp\left( -\int\limits_t^L \sigma_a(s)ds \right)dt \]
 \end{itemize}
 \end{frame}
 
@@ -428,7 +428,7 @@
 \item Если коэффициенты не постоянны:
 
 \[ I(L) = I(0)\exp\left(-\int\limits_0^L \sigma_a(t)dt\right) + \]
-\[ + \int\limits_0^L \sigma_e(t) \exp\left( -\int\limits_t^L \sigma_a(t)ds \right)dt \]
+\[ + \int\limits_0^L \sigma_e(t) \exp\left( -\int\limits_t^L \sigma_a(s)ds \right)dt \]
 \end{itemize}
 \end{frame}
 
@@ -441,8 +441,8 @@
 \begin{itemize}
 \item \begin{math}I(0)\end{math} -- свет, приходящий сзади объекта в сторону камеры
 \item \begin{math}\sigma_e / \sigma_a\end{math} -- цвет (излучение) самого объекта
-\item \begin{math}\exp(-\sigma_a L)\end{math} -- непрозрачность (opacity)
-\item \begin{math}1 - \exp(-\sigma_a L)\end{math} -- прозрачность (transparency)
+\item \begin{math}\exp(-\sigma_a L)\end{math} -- прозрачность (transparency)
+\item \begin{math}1 - \exp(-\sigma_a L)\end{math} -- непрозрачность (opacity)
 \end{itemize}
 \pause
 \item Формализует туман:
