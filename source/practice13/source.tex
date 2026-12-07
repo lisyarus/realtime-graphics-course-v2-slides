@@ -1,0 +1,167 @@
+% (c) Nikita Lisitsa, lisyarus@gmail.com, 2026
+
+\documentclass{beamer}
+
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+\usepackage{minted}
+
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{minted}
+
+\usepackage{graphicx}
+\graphicspath{ {./images/} }
+
+\usetheme{metropolis}
+
+\usepackage{adjustbox}
+
+\usepackage{color}
+\usepackage{soul}
+
+\usepackage{hyperref}
+
+\setminted{fontsize=\footnotesize}
+
+\setlength\partopsep{-\topsep}
+
+\definecolor{blue}{rgb}{0,0,1}
+\definecolor{red}{rgb}{1,0,0}
+\definecolor{codebg}{RGB}{29,35,49}
+
+\makeatletter
+\newcommand{\slideimage}[1]{
+  \begin{figure}
+    \begin{adjustbox}{width=\textwidth, totalheight=\textheight-2\baselineskip-2\baselineskip,keepaspectratio}
+      \includegraphics{#1}
+    \end{adjustbox}
+  \end{figure}
+}
+\makeatother
+
+\usemintedstyle{tango}
+
+\title{Компьютерная графика}
+\subtitle{Практика 13: Скелетная анимация}
+\date{2026}
+
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+
+\frame{\titlepage}
+
+\begin{frame}[fragile]
+\slideimage{0.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1}
+Проверяем веса вершин
+\begin{itemize}
+\item Передаём \mintinline{wgsl}|in.weights| из вершинного шейдера во фрагментный
+\item Выводим их в качестве цвета (альфа-канал оставляем единицей)
+\item Модель должна стать красновато-жёлтой (обычно основные кости, влияющие на вершину, идут в первых двух каналах)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1}
+\slideimage{1.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+\fontsize{8pt}{8pt}
+\selectfont
+\setminted{fontsize=\fontsize{8pt}{8pt}\selectfont}
+Тестируем преобразования костей
+\begin{itemize}
+\item Возвращаем нормальное вычисление цвета во фрагментном шейдере
+\item Заводим новый uniform-буфер размером 8Kib (хватит на 128 матриц \(4\times 4\)), добавляем в bind group layout модели (после текстуры и семплера), в bind group, и в шейдер
+\item В вершинном шейдере вычисляем взвешенное среднее матриц для вершины: \mintinline{wgsl}|in.joints| -- индексы четырёх матриц, \mintinline{wgsl}|in.weights| -- их веса
+\item Вычисляем полное преобразование вершины как \mintinline{wgsl}|transform = immediates.model * average|
+\item Применяем матрицу \mintinline{wgsl}|transform| к позиции вершины и к нормали
+\item К нормали нужно применить только линейную часть преобразования, например как \mintinline{wgsl}|(transform * vec4f(in.normal, 0.0)).xyz|
+\item В Rust/C++ заводим массив \mintinline{cpp}|bones| преобразований костей (матриц \(4\times 4\)) размера \mintinline{cpp}|input_model.bones.size()|
+\item В цикле рендеринга
+\begin{itemize}
+\fontsize{8pt}{8pt}
+\selectfont
+\item Заводим переменную \mintinline{cpp}|scale| как-то меняющуюся со временем (например, \mintinline{cpp}|0.75 + cos(time) * 0.25|)
+\item Заполняем массив преобразований костей матрицей изотропного масштабирования в \mintinline{cpp}|scale| раз
+\item Передаём этот массив в наш uniform буфер: \mintinline{rust}|queue.write_buffer()|
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+\slideimage{2.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+\fontsize{8pt}{8pt}
+\selectfont
+\setminted{fontsize=\fontsize{8pt}{8pt}\selectfont}
+Вычисляем преобразования костей
+\begin{itemize}
+\item Достаём из входной модели анимацию с названием \mintinline{cpp}|"hip-hop"|
+\item В цикле рендеринга вычисляем преобразования для каждой кости \mintinline{cpp}|i| как \mintinline{cpp}|transform = translation * rotation * scale|
+\begin{itemize}
+\fontsize{8pt}{8pt}
+\selectfont
+\item \mintinline{cpp}|translation| берётся из \mintinline{cpp}|animation.bones[i].translation(0.f)| (0 -- время кадра, пока про него не думаем), остальные компоненты аналогично
+\item Если у кости есть родитель \mintinline{cpp}|input_model.bones[i].parent != -1|, домножаем матрицу \mintinline{cpp}|transform| слева на матрицу родителя: \mintinline{cpp}|parent_transform * transform|
+\item Записываем \mintinline{cpp}|transform| в \mintinline{cpp}|bones[i]|
+\end{itemize}
+\item После этого отдельным циклом домножаем каждую кость на её inverse-bind матрицу: \mintinline{cpp}|bones[i] = bones[i] * input_model.bones[i].inverse_bind_matrix|
+\item Модель будет очень большая (так сделана исходная анимация), отмасштабируйте её с помощью матрицы \mintinline{cpp}|model|, например, множителем \mintinline{cpp}|0.01|
+\item Должен появиться первый кадр анимации
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+\slideimage{3.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+Анимируем модель
+\begin{itemize}
+\item Вместо значения 0, передаваемого в \mintinline{cpp}|animation.bones[i].translation(...)| и т.п., передаём значение \mintinline{cpp}|fmod(time, animation.max_time)|
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+\slideimage{4.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5*}
+\begin{footnotesize}
+Переключаемся между тремя анимациями
+\begin{itemize}
+\item В модели есть три анимации: \mintinline{cpp}|"hip-hop"|, \mintinline{cpp}|"rumba"| и \mintinline{cpp}|"flair"|
+\item Модель должна \textbf{плавно} переключаться между ними при нажатии на клавиши \mintinline{cpp}|1|, \mintinline{cpp}|2| и \mintinline{cpp}|3|, соответственно
+\item Для плавного переключения придётся запомнить имена старой и новой анимации, а так же время, прошедшее со старта переключения -- оно будет параметром интерполяции между двумя анимациями
+\begin{itemize}
+\begin{footnotesize}
+\item Для \mintinline{cpp}|translation| каждой кости интерполируем (\mintinline{cpp}|lerp|) между \mintinline{cpp}|translation| двух анимаций
+\item Аналогично для \mintinline{cpp}|rotation| и \mintinline{cpp}|scale| (для вращения нужно использовать \mintinline{cpp}|slerp|)
+\end{footnotesize}
+\end{itemize}
+\item Обратите внимание, что \mintinline{cpp}|max_time| у этих анимаций разный!
+\end{itemize}
+\end{footnotesize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5*}
+\slideimage{5.png}
+\end{frame}
+
+\end{document}
