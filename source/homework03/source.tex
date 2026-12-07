@@ -1,0 +1,239 @@
+% (c) Nikita Lisitsa, lisyarus@gmail.com, 2026
+
+\documentclass[10pt]{beamer}
+
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+\usepackage{minted}
+
+\usepackage{graphicx}
+\graphicspath{ {./images/} }
+
+\usepackage{adjustbox}
+
+\usepackage{tikz}
+
+\usepackage{color}
+\usepackage{soul}
+
+\usepackage{hyperref}
+
+\usetheme{metropolis}
+\setminted{fontsize=\footnotesize}
+
+\definecolor{blue}{rgb}{0,0,1}
+\definecolor{red}{rgb}{1,0,0}
+\definecolor{codebg}{RGB}{29,35,49}
+
+\makeatletter
+\newcommand{\slideimage}[1]{
+  \begin{figure}
+    \begin{adjustbox}{width=\textwidth, totalheight=\textheight-2\baselineskip-2\baselineskip,keepaspectratio}
+      \includegraphics{#1}
+    \end{adjustbox}
+  \end{figure}
+}
+\makeatother
+
+\title{Компьютерная графика}
+\subtitle{Домашнее задание 3: Визуализатор сцены с большим количеством источников света и отражениями}
+\date{2026}
+
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+
+\frame{\titlepage}
+
+\begin{frame}[fragile]
+\frametitle{Задание}
+\begin{itemize}
+\item Сделать визуализатор сцен в формате glTF с текстурами и освещением по Фонгу
+\pause
+\item Камера должна управляться пользователем (например, так же, как во втором домашнем задании)
+\pause
+\item Сцена рисуется с помощью deferred shading'а
+\pause
+\item Есть много (\(\approx\)100) точечных источников света, накладываемых по одному с помощью blending'а
+\pause
+\item В центре сцены ставим гладкий объект с cubemap отражениями
+\pause
+\item Выводим на экран с tone-mapping'ом и гамма-коррекцией
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Результат}
+\slideimage{result.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Сцена}
+\begin{itemize}
+\item Основная сцена -- \textit{The Wooden Staircase by Wig42} (можно взять версию из репозитория со слайдами в \mintinline{text}|scenes/staircase.zip|)
+\item Зеркальный объект -- любой гладкий объект (можно взять \mintinline{text}|scenes/bunny_smooth.zip|)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Сцена}
+\slideimage{render.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Сцена: формат glTF}
+Что нужно из описания сцены:
+\begin{itemize}
+\item Иерархия объектов с преобразованиями (их можно передавать как model-матрицу, а можно запечь в сами вершины)
+\item Материалы: текстура альбедо, параметры \mintinline{cpp}|metallicFactor| (множитель для specular компоненты) и \mintinline{cpp}|roughnessFactor| (то же, что наша roughness)
+\item Опционально: камера, заданная в самом файле
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Сцена: формат glTF}
+\begin{itemize}
+\item Можно написать загрузчик glTF руками или дописать тот, что есть у нас в практиках
+\item Можно использовать какую-нибудь библиотеку, например Assimp или TinyGLTF
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Deferred shading}
+G-buffer будет состоять из буферов
+\begin{itemize}
+\item Альбедо -- можно обычный \mintinline{cpp}|Rgba8Unorm|
+\item Нормалей -- тоже можно \mintinline{cpp}|Rgba8Unorm|, но нужно паковать нормали
+\item Материала -- metallic в красном канале, roughness в зелёном
+\item Глубины -- как обычно
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Буфер альбедо}
+\slideimage{albedo.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Буфер нормалей}
+\slideimage{normal.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Буфер материала}
+\slideimage{material.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Буфер глубины (линеаризованый)}
+\slideimage{depth.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Обработка освещения}
+\begin{itemize}
+\item Когда G-buffer сгенерирован, можно читать из него данные для вычисления освещения
+\item Альбедо -- множитель для диффузного освещения (цвет объекта)
+\item Нормаль -- нужна для диффузного и specular освещения
+\item Материал -- нужен для specular освещения
+\item Глубина -- нужна для того, чтобы восстановить позицию пикселя в пространстве (для specular освещения)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Ambient освещение}
+\begin{itemize}
+\item Рисуем на экран полноэкранный прямоугольник, который читает только буфер альбедо, и выводит результат ambient освещения
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Ambient освещение}
+\slideimage{ambient.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Источники света}
+\begin{itemize}
+\item У каждого своя позиция, цвет, радиус
+\item Можно хранить их все в одном storage/uniform буфере и накладывать все вместе (циклом в шейдере)
+\item Можно накладывать их по одному аддитивным blending'ом
+\item При blending'е можно рисовать сферу с радиусом, равным радиусу источника (\textit{proxy geometry})
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Источники света}
+\begin{itemize}
+\item Чтобы сфера наложилась правильно, нужно рисовать её с \textbf{front-face culling'ом} и с тестом глубины в режиме \textbf{greater-or-equal}
+\item При этом записи в буфер глубины не должно быть (его нужно добавить в render pass как \textbf{read-only attachment}, иначе из него нельзя будет читать в шейдере)
+\item Сами источники нужно нарисовать как маленькие сферы отдельным шейдером -- ему не нужен G-buffer, он просто выводит яркость источника (буфер и тест глубины здесь нужен!)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Источники света}
+\begin{itemize}
+\item Чтобы у источников был конечный радиус влияния \(R\), нужно модифицировать формулу убывания интенсивности с расстоянием \(d\)
+\item Главное -- чтобы не было сингулярности при \(d\approx 0\), и чтобы освещённость была равна нулю при \(d=R\)
+\item Можно подобрать любую понравившуюся формулу, пример:
+\end{itemize}
+\[ \frac{\max\left(0, 1-\left(\frac{d}{R}\right)^4\right)}{1 + d^2} \]
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{HDR}
+\begin{itemize}
+\item В любом способе освещения (или всё в одном шейдере, или с помощью блендинга) нужно выводить результат в промежуточный HDR-буффер (напр. \mintinline{cpp}|Rgba16Float|)
+\item Затем рисуем полноэкранный прямоугольник который применяет tone mapping и выводит цвет на экран
+\item В качестве tone mapping'а используем ACES (найдите любую формулу ACES в интернете)
+\item В конце этот шейдер делает гамма-коррекцию, либо вывод на экран должен выполняться с помощью sRGB texture view
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Отражения}
+\begin{itemize}
+\item Ставим куда-нибудь в центр экрана небольшую гладкую модель (например, \mintinline{text}|bunny_smooth.gltf|)
+\item Создаём HDR cubemap-текстуру небольшого разрешения (например, \(256\times 256\))
+\item Рисуем в неё сцену из точки, совпадающей с центром модели (6 render pass'ов, 6 перспективных проекций)
+\item На этом этапе tone mapping'а ещё быть не должно!
+\item Потом рисуем в основной (экранный) HDR буфер нашу гладкую модель с шейдером, вычисляющим отражения через этот cubemap (до вывода на экран с tone mapping'ом)
+\item Для начала можно взять вместо настоящей модели идеальную сферу -- на ней проще отлаживаться
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Отражающая сфера}
+\slideimage{reflective-sphere.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Cubemap (развёртка)}
+\slideimage{cubemap.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Баллы}
+\footnotesize
+\begin{itemize}
+\item \textbf{1 балл}: движется камера
+\item \textbf{1 балл}: геометрия сцены загружается и рисуется
+\item \textbf{1 балл}: загружаются и используются текстуры альбедо и материалы
+\item \textbf{2 балла}: deferred shading (albedo + normal buffers + хотя бы один источник света)
+\item \textbf{2 балла}: deferred shading (material buffer + specular освещение)
+\item \textbf{1 балл}: 100 случайных точечных источников света
+\begin{itemize}
+\item \textbf{+1 балл}: источники света накладываются по одному blending'ом
+\item \textbf{+1 балл}: источники света используют proxy geometry
+\end{itemize}
+\item \textbf{1 балл}: источники света рисуются как маленькие сферы
+\item \textbf{3 балла}: cubemap отражения сцены на отдельной модели
+\item \textbf{1 балл}: HDR + tone-mapping + sRGB
+\end{itemize}
+Всего: \textbf{15 баллов}
+
+Защита заданий на практике \textbf{через 2 недели}.
+\end{frame}
+
+\end{document}
