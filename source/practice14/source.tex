@@ -1,0 +1,182 @@
+% (c) Nikita Lisitsa, lisyarus@gmail.com, 2026
+
+\documentclass{beamer}
+
+\usepackage[T2A]{fontenc}
+\usepackage[russian]{babel}
+\usepackage{minted}
+
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{minted}
+
+\usepackage{graphicx}
+\graphicspath{ {./images/} }
+
+\usetheme{metropolis}
+
+\usepackage{adjustbox}
+
+\usepackage{color}
+\usepackage{soul}
+
+\usepackage{hyperref}
+
+\setminted{fontsize=\footnotesize}
+
+\setlength\partopsep{-\topsep}
+
+\definecolor{blue}{rgb}{0,0,1}
+\definecolor{red}{rgb}{1,0,0}
+\definecolor{codebg}{RGB}{29,35,49}
+
+\makeatletter
+\newcommand{\slideimage}[1]{
+  \begin{figure}
+    \begin{adjustbox}{width=\textwidth, totalheight=\textheight-2\baselineskip-2\baselineskip,keepaspectratio}
+      \includegraphics{#1}
+    \end{adjustbox}
+  \end{figure}
+}
+\makeatother
+
+\usemintedstyle{tango}
+
+\title{Компьютерная графика}
+\subtitle{Практика 14: Timestamp queries, instancing, frustum culling, LOD}
+\date{2026}
+
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+
+\frame{\titlepage}
+
+\begin{frame}[fragile]
+\slideimage{0.png}
+\end{frame}
+
+\begin{frame}[fragile]
+В этой практике лучше делать Release сборку проекта :)
+
+Если у вас macOS -- обратите внимание на дополнения для macOS в первом задании
+\end{frame}
+
+\begin{frame}[fragile]
+\fontsize{8pt}{8pt}
+\selectfont
+\setminted{fontsize=\fontsize{8pt}{8pt}\selectfont}
+\frametitle{Задание 1}
+Замеряем время рисования кадра с помощью timestamp queries
+\begin{itemize}
+\item Создаём структуру \mintinline{cpp}|QueryData|, хранящую \mintinline{cpp}|QuerySet|, два буфера (один для resolve, второй для map), и флаг (используется ли сейчас этот query set)
+\item Заводим пул (динамический массив) таких структур
+\item В начале кадра проходимся по массиву и ищем свободный query set, либо создаём новый и добавляем в пул
+\begin{itemize}
+\fontsize{8pt}{8pt}
+\selectfont
+\item Query set создаём с \mintinline{cpp}|type = Timestamp| и \mintinline{cpp}|count = 2|
+\item Resolve buffer создаём с \mintinline{cpp}$usage = QUERY_RESOLVE | COPY_SRC$
+\item Map buffer создаём с \mintinline{cpp}$usage = COPY_DST | MAP_READ$
+\item Размер буферов -- под два query слота (т.е. под 2 \mintinline{cpp}|uint64|)
+\end{itemize}
+\item Передаём выбранный query set в \mintinline{cpp}|timestamp_writes| при создании render pass'а (в качестве слотов указываем 0 и 1)
+\item После \mintinline{cpp}|render_pass.end()| делаем resolve: сначала \mintinline{cpp}|command_encoder.resolve_query_set()| в resolve buffer, затем с помощью \mintinline{cpp}|command_encoder.copy_buffer_to_buffer()| копируем из resolve buffer'а в map buffer
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1}
+\begin{itemize}
+\item После \mintinline{cpp}|queue.submit()| делаем \mintinline{cpp}|buffer.map_async()|, в переданном callback'е делаем \mintinline{cpp}|buffer.get_const_mapped_range()| -- это указатель на данные буфера
+\item Читаем по этому указателю два \mintinline{cpp}|uint64| -- это время начала и конца render pass'а
+\item Умножаем их разность на \mintinline{cpp}|queue.get_timestamp_period()| -- получаем время в \textbf{наносекундах}
+\item Выводим в stdout время в \textbf{миллисекундах}
+\item \textbf{Обязательно} делаем \mintinline{cpp}|buffer.unmap()|, иначе его нельзя будет больше использовать
+\item Помечаем этот \mintinline{cpp}|QueryData| как свободный
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 1: macOS}
+\fontsize{8pt}{8pt}
+\selectfont
+\setminted{fontsize=\fontsize{8pt}{8pt}\selectfont}
+Из-за бага в реализации wgpu под Metal, под macOS придётся написать больше кода
+\begin{itemize}
+\item Делать \mintinline{cpp}|resolve_query_set()| и \mintinline{cpp}|copy_buffer_to_buffer()| нужно в отдельно созданном \mintinline{cpp}|command_encoder|'е (до или после рисования на экран -- не важно)
+\item После \mintinline{cpp}|queue.submit()| нужно сделать \mintinline{cpp}|queue.on_submitted_work_done()|, и в переданном callback'е пометить query set текущего кадра как готовый к resolve -- только после этого можно делать \mintinline{cpp}|resolve_query_set()|, \mintinline{cpp}|copy_buffer_to_buffer()|, и \mintinline{cpp}|buffer.map_async()|
+\item У \mintinline{cpp}|QueryData| придётся хранить больше состояний:
+\begin{itemize}
+\fontsize{8pt}{8pt}
+\selectfont
+\item Свободный
+\item Использующийся для текущего render pass'а
+\item Готовый к resolve (после \mintinline{cpp}|on_submitted_work_done()|)
+\item Замапленный (после \mintinline{cpp}|buffer.map_async()|)
+\end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+Рисуем 1024 копии модели
+\begin{itemize}
+\item В цикле рисуем копии объекта, например, сеткой, с координатами в диапазоне \([-16 \dots 16)\) с шагом в 1 по X и Z
+\item Для сдвига используем матрицу model (она уже передаётся как immediate)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 2}
+\slideimage{2.png}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 3}
+Рисуем копии с помозью instancing'а
+\begin{itemize}
+\item При создании render pipeline заводим ещё один buffer layout с \mintinline{cpp}|step_mode = Instance|
+\item Указываем в нём один атрибут типа \mintinline{cpp}|vec3f|
+\item Этот атрибут надо принять в шейдере и прибавить к позиции вершины
+\item На старте программы заводим массив из 1024 позиций и загружаем их в новый буфер с \mintinline{cpp}|usage = Vertex|
+\item При рендеринге выставляем его как ещё один vertex buffer, \mintinline{cpp}|slot = 1|
+\item \mintinline{cpp}|render_pass.draw_indexed()| должна вызываться один раз за кадр, с количеством инстансов равным 1024
+\item NB: immediates и матрицу model можно удалить (из шейдера и из render pipeline)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 4}
+\fontsize{10pt}{10pt}
+\selectfont
+\setminted{fontsize=\fontsize{10pt}{10pt}\selectfont}
+Реализуем frustum culling
+\begin{itemize}
+\item На старте программы вычисляем радиус модели в её собственной системе координат как максимум длин всех радиус-векторов позиций вершин (считаем, что центр ограничивающей сферы находится в начале координат модели)
+\item Функцией \mintinline{cpp}|frustum_planes()| получаем 6 неравенств для frustum culling'а из view-projection матрицы
+\item Массив позиций инстансов теперь заполняем заново на каждый кадр: проходимся по всей сетке, проверяем видимость инстанса, и добавляем его в массив, только если он виден камерой (см. неравенства в слайдах лекции)
+\item Загружаем посчитанный массив в буфер инстансов, их количество передаём в \mintinline{cpp}|draw_indexed()|
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5*}
+\fontsize{10pt}{10pt}
+\selectfont
+\setminted{fontsize=\fontsize{10pt}{10pt}\selectfont}
+Реализуем LOD
+\begin{itemize}
+\item В массиве \mintinline{cpp}|models| уже загружены 6 уровней детализации нашей модели, от самого детализированного до наименее детализированного
+\item Заводим 6 массивов инстансов -- по одному на каждый уровень детализации
+\item Для каждого инстанса, прошедшего frustum culling, вычисляем его LOD как расстояние до камеры, делённое на какую-нибудь константу (подберите сами)
+\item Можно хранить позиции инстансов для каждого LOD'а в отдельном буфере (т.е. иметь 6 instance буферов), а можно положить их все в один буфер (и запоминать, где в нём начинаются инстансы какого LOD'а)
+\item \textbf{N.B.}: У каждого LOD свой буфер вершин и индексов! У вас будет цикл по всем LOD'ам, выставляющий нужные буферы и вызывающий \mintinline{cpp}|draw_instanced()|
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]
+\frametitle{Задание 5*}
+\slideimage{5.png}
+\end{frame}
+
+\end{document}
